@@ -14,7 +14,7 @@ h1{font-size:17px;margin:14px 14px 2px}.sub{margin:0 14px 10px;color:#667;font-s
 .pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center}
 .pin i{transform:rotate(45deg);font-style:normal;color:#fff;font-weight:700;font-size:13px}
 .emo{font-size:20px;filter:drop-shadow(0 1px 2px #0008)}
-.lbl{background:#fff;border:1px solid #ccd;border-radius:6px;padding:1px 5px;font-size:11px;font-weight:600;box-shadow:0 1px 3px #0003;color:#1d2433}.lbl:before{display:none}.leaflet-popup-content{font-size:13px;min-width:220px}.leaflet-popup-content a{font-weight:600}
+.hood{text-align:center;font:italic 700 12px/1.1 -apple-system,system-ui,sans-serif;color:#2c3e50;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;letter-spacing:.3px;pointer-events:none}.hood small{display:block;font-weight:400;font-size:10px;color:#556}.lbl{background:#fff;border:1px solid #ccd;border-radius:6px;padding:1px 5px;font-size:11px;font-weight:600;box-shadow:0 1px 3px #0003;color:#1d2433}.lbl:before{display:none}.leaflet-popup-content{font-size:13px;min-width:220px}.leaflet-popup-content a{font-weight:600}
 @media(max-width:700px){body{flex-direction:column-reverse}#side{width:100%;height:42vh}#map{height:58vh}}
 </style></head><body>
 <div id="side">
@@ -41,7 +41,9 @@ const stays=[
 const lifts=[["Grand Hirafu gondola",[42.8644,140.7015]],["Hanazono gondola",[42.8919,140.6989]],["Niseko Village gondola",[42.8468,140.6845]],["Annupuri gondola",[42.8475,140.6480]]];
 const bars=[["Bar Gyu (fridge-door bar)",[42.8568,140.70697]],["Magic Mountain Bar",[42.85839,140.70736]],["The Baddies",[42.85603,140.70870]],["Niseko Half Note",[42.85809,140.70747]],["Powder Room (club)",[42.85605,140.70789]],["Phoenix",[42.85832,140.70472]],["Musu Bar + Bistro",[42.85898,140.70480]],["Music Bar MINA MINA",[42.86020,140.70526]],["Bar Barunba",[42.85897,140.70615]],["Freddie's",[42.85904,140.70642]],["Niseko Confidential",[42.85828,140.70867]],["Apres Bar",[42.85869,140.70568]],["Toshiro's Bar",[42.86082,140.70014]],["Lava Lounge",[42.86043,140.70487]],["kaBARyama",[42.84914,140.70424]],["The Legend (Kutchan)",[42.90334,140.75192]]];
 const map=L.map('map').setView([42.85,140.70],13);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);
+const hoods=[["Upper Hirafu (village core)","ひらふ",[42.8612,140.7045]],["Lower Hirafu","下ひらふ",[42.8575,140.7125]],["East Hirafu / Izumikyo","ひらふ5条・泉郷",[42.8672,140.7175]],["Kabayama","樺山",[42.8493,140.6995]],["Niseko Village (Higashiyama)","東山",[42.8505,140.6850]],["Annupuri","アンヌプリ",[42.8418,140.6480]],["Hanazono","花園",[42.8955,140.6990]],["Kutchan town","倶知安町",[42.9050,140.7575]],["Yunosato (Rankoshi)","湯の里",[42.8478,140.6091]]];
+hoods.forEach(([en,ja,ll])=>L.marker(ll,{interactive:false,icon:L.divIcon({className:'',html:`<div class="hood">${en}<small>${ja}</small></div>`,iconSize:[160,30],iconAnchor:[80,15]})}).addTo(map));
 L.circle([42.8582,140.7068],{radius:330,color:'#f39c12',fillOpacity:.12,weight:1}).addTo(map).bindTooltip('Hirafu bar zone');
 const usd=x=>'$'+x.toLocaleString();
 const list=document.getElementById('list'),mk=[];
