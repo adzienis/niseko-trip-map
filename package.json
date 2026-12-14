@@ -2,6 +2,6 @@
   "name": "niseko-trip-map",
   "private": true,
   "scripts": {
-    "deploy:app-lab": "orca terminal create --environment 'app lab' --worktree path:/home/orca --title niseko-deploy --command 'curl -fsSL https://raw.githubusercontent.com/adzienis/niseko-trip-map/main/ops/app-lab-deploy.sh | bash' --json"
+    "deploy:app-lab": "orca terminal create --environment 'app lab' --worktree path:/home/orca/orca/projects/ski-map-project --title niseko-deploy --command 'curl -fsSL https://raw.githubusercontent.com/adzienis/niseko-trip-map/main/ops/app-lab-deploy.sh | bash' --json"
   }
 }
