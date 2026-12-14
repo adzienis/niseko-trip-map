@@ -207,6 +207,12 @@ fn find_title(h: &str) -> String {
     static OG: LazyLock<Regex> = LazyLock::new(|| re(r#"(?i)<meta[^>]+property="og:title"[^>]+content="([^"]{2,200})""#));
     static T: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)<title[^>]*>([^<]{2,200})<"));
     static SUFFIX: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\s*(?:[-|–]\s*(?:Airbnb|Vrbo|Booking\.com|Agoda).*|\((?:updated )?prices? \d{4}\)|,?\s*(?:updated )?\d{4} prices.*)$"));
+    // the listing's own structured data (JSON-LD) carries the real name; titles are often "Home in X · ★5 · ..."
+    static LDNAME: LazyLock<Regex> = LazyLock::new(|| re(r#"(?is)<script[^>]+application/ld\+json[^>]*>[^<]*?"@type"\s*:\s*"(?:VacationRental|LodgingBusiness|Hotel|Product|Accommodation|House|Apartment)"[^<]*?"name"\s*:\s*"([^"]{2,150})""#));
+    if let Some(c) = LDNAME.captures(h) {
+        let n = clean(&c[1], 80);
+        if n.chars().count() >= 2 { return n; }
+    }
     let raw = OG.captures(h).or_else(|| T.captures(h)).map(|c| c[1].to_string()).unwrap_or_default();
     let t = clean(&raw, 200);
     clean(&SUFFIX.replace(&t, ""), 80)
@@ -830,6 +836,7 @@ mod tests {
         assert_eq!(find_coords(r#""lat":35.1,"lng":139.1"#), None);
         assert_eq!(find_title(r#"<meta property="og:title" content="Cozy &amp; warm cabin - Airbnb">"#), "Cozy & warm cabin");
         assert_eq!(find_title("<title>The Vale Niseko, Kutchan (updated prices 2027)</title>"), "The Vale Niseko, Kutchan");
+        assert_eq!(find_title(r#"<meta property="og:title" content="Home in Niseko · ★5.0"><script type="application/ld+json">{"@context":"https://schema.org","@type":"VacationRental","name":"360° Luxury Chalet | Views"}</script>"#), "360° Luxury Chalet | Views");
         assert_eq!(clean("<img src=x onerror=alert(1)> hi <b>there</b>", 140), "hi there");
         assert_eq!(find_price("<span>$3,342</span> for 6 nights"), Some(3342));
         assert_eq!(find_price("$12 total"), None);
