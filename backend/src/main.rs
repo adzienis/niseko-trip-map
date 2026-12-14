@@ -799,7 +799,7 @@ async fn main() {
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             let h = r.headers_mut();
             h.insert("x-content-type-options", "nosniff".parse().unwrap());
-            h.insert("referrer-policy", "no-referrer".parse().unwrap());
+            h.insert("referrer-policy", "strict-origin-when-cross-origin".parse().unwrap()); // OSM tiles 403 without a Referer
             h.insert("x-frame-options", "DENY".parse().unwrap());
             r
         }))
