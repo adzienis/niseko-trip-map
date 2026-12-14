@@ -80,7 +80,7 @@ map.fitBounds(L.featureGroup(mk).getBounds().pad(0.08));
 // ---- group-added places (server API; absent on GitHub Pages)
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const qs=new URLSearchParams(location.search);
-if(qs.get('code'))localStorage.tripCode=qs.get('code');if(qs.get('admin'))localStorage.adminKey=qs.get('admin');
+delete localStorage.tripCode;if(qs.get('admin'))localStorage.adminKey=qs.get('admin');
 if(qs.get('code')||qs.get('admin'))history.replaceState(null,'',location.pathname);
 const ADMIN=localStorage.adminKey||'';const SITES={airbnb:'Airbnb',vrbo:'VRBO',booking:'Booking.com',agoda:'Agoda',gmaps:'Google Maps','gmaps-short':'Google Maps',web:'Website'};
 const safeUrl=u=>{try{const x=new URL(u);return /^https?:$/.test(x.protocol)?x.href:'#'}catch{return '#'}};
@@ -89,7 +89,7 @@ function factLine(f){if(!f)return '';const n=(x,w)=>x==null?null:`${x} ${w}${x==
 function toStay(p,i){const pp=p.total?Math.round(p.total/24):null;return{sug:1,id:esc(p.id),k:'+'+(i+1),n:esc(p.name),ll:p.ll,c:'#16a085',total:p.total,night:p.total?Math.round(p.total/6):null,pp,
  tags:[...((p.facts&&p.facts.concerns)||[]).map(c=>'⚠️ '+esc(c)),...((p.facts&&p.facts.highlights)||[]).map(esc),SITES[p.site]||'Link',p.total?(p.priceFrom==='group'?'Price added by the group':'Price for 4 via listing'):'Price: check listing'],note:[factLine(p.facts),esc(p.facts&&p.facts.summary),esc(p.note)].filter(Boolean).join('<br>'),u:esc(safeUrl(p.url)),routes:p.routes}}
 const added=[];
-const CAN=()=>!!(localStorage.tripCode||ADMIN);
+const CAN=()=>true;
 const authH=()=>({'x-trip-code':localStorage.tripCode||'',...(ADMIN?{'x-admin-key':ADMIN}:{})});
 async function act(method,path,confirmMsg){if(confirmMsg&&!confirm(confirmMsg))return;
  const r=await fetch(path,{method,headers:authH()});if(!r.ok){const j=await r.json().catch(()=>({}));alert(j.error||'Failed');}loadAdded()}
@@ -115,9 +115,7 @@ async function loadAdded(){let r;try{r=await fetch('api/places',{cache:'no-store
  $('rcount').textContent=box.children.length;$('removedbox').style.display=box.children.length?'':'none'}
 const $=id=>document.getElementById(id);
 const hdr=()=>({'content-type':'application/json','x-trip-code':localStorage.tripCode||'',...(ADMIN?{'x-admin-key':ADMIN}:{})});
-async function post(path,body){let r=await fetch(path,{method:'POST',headers:hdr(),body:JSON.stringify(body)});
- if(r.status===401&&!ADMIN){const c=prompt('Trip code (it is in the group chat):');if(!c)return r;localStorage.tripCode=c.trim();r=await fetch(path,{method:'POST',headers:hdr(),body:JSON.stringify(body)});if(r.status===401)delete localStorage.tripCode}
- return r}
+async function post(path,body){return fetch(path,{method:'POST',headers:hdr(),body:JSON.stringify(body)})}
 let prevMarker=null;
 $('ago').onclick=async()=>{const url=$('aurl').value.trim();if(!url)return;$('ago').disabled=true;$('aprev').innerHTML='';
  $('amsg').className='muted';$('amsg').textContent='Reading the page…';

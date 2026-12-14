@@ -632,13 +632,11 @@ async fn auth(s: &S, h: &HeaderMap) -> Result<Who, Response> {
     let hv = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let ip = hv("x-forwarded-for").split(',').next().unwrap_or("").trim().to_string();
     let ip = if ip.is_empty() { "anon".into() } else { ip };
+    // No trip code: anyone with the page can add/remove. Guards are the AI grounding, rate limits (per person and
+    // site-wide), soft removal with restore, and the owner key for permanent deletes.
     let admin = ct_eq(&hv("x-admin-key"), &s.admin_key);
-    if !admin && !ct_eq(&hv("x-trip-code"), &s.trip_code) {
-        return Err(if s.limited(format!("bad:{ip}"), 10, 3600).await {
-            err(StatusCode::TOO_MANY_REQUESTS, "Too many wrong codes, try again in an hour")
-        } else {
-            err(StatusCode::UNAUTHORIZED, "Wrong trip code")
-        });
+    if !admin && s.limited("all:writes".into(), 120, 3600).await {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "The map is getting a lot of changes; try again in a bit"));
     }
     Ok(Who { ip, admin })
 }
@@ -845,7 +843,8 @@ async fn main() {
     let static_ids: Vec<String> = re(r#"\{n:"[^"]*",ll:\[[^\]]*\],c:"[^"]*",k:"(\d+)""#).captures_iter(&html).map(|c| c[1].to_string()).collect();
     let hidden: Vec<String> = std::fs::read(state.join("hidden.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (trip_code, admin_key) = (env("TRIP_CODE", ""), env("ADMIN_KEY", ""));
-    assert!(trip_code.len() >= 6 && admin_key.len() >= 16, "set TRIP_CODE (>=6) and ADMIN_KEY (>=16)");
+    let _ = &trip_code;
+    assert!(admin_key.len() >= 16, "set ADMIN_KEY (>=16)");
     let http = reqwest::Client::builder()
         .user_agent(UA)
         .timeout(Duration::from_secs(20))
