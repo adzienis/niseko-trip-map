@@ -229,8 +229,26 @@ fn page_text(h: &str) -> String {
     for c in META.captures_iter(h).take(12) { out.push_str(&format!("{}: {}\n", &c[1], clean(&c[2], 600))); }
     for c in LD.captures_iter(h).take(4) { out.push_str(&format!("JSON-LD: {}\n", c[1].chars().take(3000).collect::<String>())); }
     for (k, v) in [("lat", find_coords(h).map(|p| format!("{}, {}", p[0], p[1])))] { if let Some(v) = v { out.push_str(&format!("{k}/lng found in page data: {v}\n")); } }
-    out.push_str(&clean(&DROP.replace_all(h, " "), 14_000));
-    out.chars().take(18_000).collect()
+    out.push_str(&clean(&DROP.replace_all(h, " "), 8_000));
+    // SPA pages (Airbnb, VRBO) keep the listing in JSON script blobs: pass their human-readable strings along
+    static JS: LazyLock<Regex> = LazyLock::new(|| re(r#"(?is)<script[^>]+type="application/json"[^>]*>(.*?)</script>"#));
+    static STR: LazyLock<Regex> = LazyLock::new(|| re(r#""((?:[^"\\]|\\.){3,300})""#));
+    let mut seen = std::collections::HashSet::new();
+    let mut blob = String::new();
+    static SKIP: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)css|experiment|manifest|flagger|i18n|translation|bootstrap-cdn"));
+    for c in JS.captures_iter(h) {
+        let tag = c.get(0).map(|m| &m.as_str()[..m.as_str().find('>').unwrap_or(0)]).unwrap_or("");
+        if SKIP.is_match(tag) { continue; }
+        for m in STR.captures_iter(&c[1]) {
+            let t = m[1].replace("\\n", " ").replace("\\\"", "\"");
+            let letters = t.chars().filter(|ch| ch.is_alphabetic()).count();
+            if letters < 3 || t.starts_with("http") || t.contains("__") || t.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == '.') && !t.contains(' ') { continue; }
+            if seen.insert(t.clone()) { blob.push_str(&t); blob.push_str(" | "); }
+            if blob.len() > 12_000 { break; }
+        }
+    }
+    if !blob.is_empty() { out.push_str("\nPAGE DATA: "); out.push_str(&clean(&blob, 12_000)); }
+    out.chars().take(22_000).collect()
 }
 
 struct Grounded {
@@ -364,6 +382,7 @@ impl App {
             name = find_title(&h);
             total = find_price(&h);
             let text = page_text(&h);
+            eprintln!("research {}: html={} text={}", c.key, h.len(), text.len());
             if text.len() > 300 && self.llm.is_some() {
                 if self.limited("llm:day".into(), 200, 86_400).await {
                     return Err("Daily research budget used up, try tomorrow".into());
@@ -372,7 +391,9 @@ impl App {
                     let g = ground(&raw, &text);
                     if ll.is_none() { ll = g.ll; }
                     if total.is_none() { total = g.total; }
-                    if name.chars().count() < 2 { name = g.name.clone().unwrap_or_default(); }
+                    if let Some(n) = g.name.clone() {
+                        if name.chars().count() < 2 || name.contains('·') || name.contains('★') { name = n; }
+                    }
                     facts = g.facts;
                 }
             }
@@ -410,15 +431,18 @@ impl App {
             "messages": [{"role": "system", "content": sys}, {"role": "user", "content": format!("PAGE TEXT:\n{text}")}]
         });
         let r = self.http.post(format!("{}/chat/completions", llm.base.trim_end_matches('/')))
-            .bearer_auth(&llm.key).json(&body).timeout(Duration::from_secs(35)).send().await.ok()?;
+            .bearer_auth(&llm.key).json(&body).timeout(Duration::from_secs(35)).send().await
+            .map_err(|e| eprintln!("llm send: {e}")).ok()?;
         if !r.status().is_success() {
             eprintln!("llm http {}", r.status());
             return None;
         }
-        let j: Value = r.json().await.ok()?;
+        let j: Value = r.json().await.map_err(|e| eprintln!("llm body: {e}")).ok()?;
         let content = j["choices"][0]["message"]["content"].as_str()?;
         let s = content.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```");
-        serde_json::from_str(s.trim()).ok()
+        let v = serde_json::from_str(s.trim()).map_err(|e| eprintln!("llm json: {e}")).ok();
+        eprintln!("llm ok: {} tokens", j["usage"]["total_tokens"]);
+        v
     }
 
     async fn limited(&self, bucket: String, max: usize, window: u64) -> bool {
@@ -680,6 +704,13 @@ mod tests {
         assert_eq!(clean("<img src=x onerror=alert(1)> hi <b>there</b>", 140), "hi there");
         assert_eq!(find_price("<span>$3,342</span> for 6 nights"), Some(3342));
         assert_eq!(find_price("$12 total"), None);
+    }
+    #[test]
+    #[ignore]
+    fn page_text_dump() {
+        let h = std::fs::read_to_string("/tmp/ab.html").unwrap();
+        let t = page_text(&h);
+        println!("LEN {}\n{}", t.len(), &t.chars().take(3000).collect::<String>());
     }
     #[test]
     fn grounding() {
