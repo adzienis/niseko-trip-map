@@ -74,6 +74,8 @@ struct App {
     trip_code: String,
     admin_key: String,
     http: reqwest::Client,
+    /// client for user-supplied URLs: public-only DNS, every redirect hop re-checked
+    web: reqwest::Client,
     bars: Vec<(String, [f64; 2])>,
     lifts: Vec<(String, [f64; 2])>,
     static_keys: Vec<String>,
@@ -147,7 +149,64 @@ fn canon(raw: &str) -> Option<Canon> {
     if h == "maps.app.goo.gl" && SHORT.is_match(path) {
         return Some(Canon { site: "gmaps", key: format!("short:{path}"), url: format!("https://maps.app.goo.gl{path}"), fetch: String::new() });
     }
-    None
+    // any other public web page: domain names only (no IP literals), default ports, no credentials
+    if !web_url_ok(&u) {
+        return None;
+    }
+    let mut clean_u = u.clone();
+    clean_u.set_fragment(None);
+    let key = format!("web:{}{}", h, path.trim_end_matches('/').to_lowercase());
+    let url: String = clean_u.as_str().chars().take(600).collect();
+    Some(Canon { site: "web", key, url: url.clone(), fetch: url })
+}
+
+/// URL rules for fetching arbitrary pages: http(s), a real public-looking domain, default port, no userinfo.
+fn web_url_ok(u: &url::Url) -> bool {
+    let host_ok = match u.host() {
+        Some(url::Host::Domain(d)) => {
+            let d = d.to_lowercase();
+            d.contains('.') && !d.ends_with('.') && d.len() <= 253
+                && ![".local", ".internal", ".lan", ".home", ".arpa", ".ts.net", ".localhost", ".test", ".invalid", ".corp"].iter().any(|t| d.ends_with(t))
+                && d != "localhost"
+        }
+        _ => false, // IP literals never
+    };
+    host_ok && matches!(u.scheme(), "http" | "https") && u.port().is_none() && u.username().is_empty() && u.password().is_none()
+        && u.as_str().len() <= 1000
+}
+
+/// Only globally routable addresses: blocks loopback, private, link-local, CGNAT/tailnet (100.64/10), ULA, multicast, etc.
+fn ip_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private() || v.is_loopback() || v.is_link_local() || v.is_broadcast() || v.is_documentation() || v.is_unspecified()
+                || v.is_multicast() || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && (o[1] & 0xC0) == 64)
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) || (o[0] == 198 && (o[1] == 18 || o[1] == 19)))
+        }
+        IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() { return ip_public(IpAddr::V4(v4)); }
+            let seg = v.segments();
+            !(v.is_loopback() || v.is_unspecified() || v.is_multicast() || (seg[0] & 0xfe00) == 0xfc00 || (seg[0] & 0xffc0) == 0xfe80
+                || seg[0] == 0x2001 && seg[1] == 0x0db8 || seg[0] == 0x64 && seg[1] == 0xff9b)
+        }
+    }
+}
+
+/// DNS resolver for untrusted fetches: refuses names that resolve to any non-public address (incl. on redirects).
+struct PublicOnly;
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            if addrs.is_empty() || addrs.iter().any(|a| !ip_public(a.ip())) {
+                return Err(format!("{host} does not resolve to a public address").into());
+            }
+            Ok(Box::new(addrs.into_iter()) as Box<dyn Iterator<Item = SocketAddr> + Send>)
+        })
+    }
 }
 
 fn maps_coords(s: &str) -> Option<([f64; 2], String)> {
@@ -264,6 +323,7 @@ fn page_text(h: &str) -> String {
 }
 
 struct Grounded {
+    address: Option<String>,
     name: Option<String>,
     ll: Option<[f64; 2]>,
     total: Option<u32>,
@@ -343,7 +403,14 @@ fn ground(v: &Value, text: &str, suspicious: bool) -> Grounded {
         "summary": if suspicious { None } else { v["summary"].as_str().and_then(|s| grounded_text(s, 140, &low)) },
         "checked": true,
     });
-    Grounded { name, ll, total, facts }
+    let address = if suspicious { None } else {
+        v["address"].as_str().map(|a| clean(a, 160)).filter(|a| {
+            let words: Vec<String> = a.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 1).map(str::to_string).collect();
+            a.chars().count() >= 6 && !BANNED.is_match(a) && !INJECTION.is_match(a) && !words.is_empty()
+                && words.iter().filter(|w| low.contains(w.as_str())).count() * 10 >= words.len() * 7
+        })
+    };
+    Grounded { address, name, ll, total, facts }
 }
 
 /// Strip invisible/bidi characters and anything shaped like our delimiters; neutralise injection phrases.
@@ -368,7 +435,10 @@ fn fmt_thousands(i: i64) -> String {
 // ---------- research
 impl App {
     async fn get_text(&self, url: &str) -> Option<String> {
-        let r = self.http.get(url).send().await.ok()?;
+        let r = self.web.get(url).send().await.map_err(|e| eprintln!("fetch: {e}")).ok()?;
+        if r.content_length().is_some_and(|n| n > 8_000_000) { return None; }
+        let ct = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
+        if !ct.is_empty() && !ct.contains("html") && !ct.contains("text") && !ct.contains("json") { return None; }
         let b = r.bytes().await.ok()?;
         Some(String::from_utf8_lossy(&b[..b.len().min(8_000_000)]).into_owned())
     }
@@ -396,6 +466,20 @@ impl App {
         Some((best(0, nb), best(nb, dest.len())))
     }
 
+    /// OSM Nominatim, bounded to the Niseko box so a far-away match can't slip in.
+    async fn geocode(&self, addr: &str) -> Option<[f64; 2]> {
+        let (s_, n_, w_, e_) = BBOX;
+        let r = self.http.get("https://nominatim.openstreetmap.org/search")
+            .query(&[("q", addr), ("format", "json"), ("limit", "1"), ("bounded", "1"), ("viewbox", &format!("{w_},{n_},{e_},{s_}"))])
+            .header(header::USER_AGENT, "niseko-trip-map/1.0 (self-hosted trip planner)")
+            .timeout(Duration::from_secs(10)).send().await.ok()?;
+        let j: Value = r.json().await.ok()?;
+        let lat: f64 = j[0]["lat"].as_str()?.parse().ok()?;
+        let lon: f64 = j[0]["lon"].as_str()?.parse().ok()?;
+        eprintln!("geocoded address -> {lat},{lon}");
+        in_box([lat, lon]).then_some([lat, lon])
+    }
+
     async fn routes(&self, ll: [f64; 2]) -> Value {
         for attempt in 0..3 {
             if attempt > 0 {
@@ -414,23 +498,16 @@ impl App {
         let (mut name, mut ll, mut total, mut url) = (String::new(), None, None, c.url.clone());
         let mut facts = Value::Null;
         if c.site == "gmaps" && c.url.starts_with("https://maps.app.goo.gl") {
-            let mut next = c.url.clone();
-            for _ in 0..5 {
-                let r = self.http.get(&next).send().await.map_err(|_| "Couldn't open that link")?;
-                let Some(loc) = r.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string) else { break };
-                let nu = url::Url::parse(&next).and_then(|b| b.join(&loc)).map_err(|_| "Bad redirect")?;
-                let host = nu.host_str().unwrap_or("");
-                if !(host == "google.com" || host.ends_with(".google.com") || host == "maps.app.goo.gl") {
-                    return Err("That short link doesn't go to Google Maps".into());
-                }
-                next = nu.to_string();
-                if let Some((p, n)) = maps_coords(&next) {
-                    ll = Some(p);
-                    name = clean(&n, 80);
-                    url = next.chars().take(600).collect();
-                    break;
-                }
+            let r = self.web.get(&c.url).send().await.map_err(|_| "Couldn't open that link")?;
+            let fin = r.url().clone();
+            let host = fin.host_str().unwrap_or("");
+            if !(host == "google.com" || host.ends_with(".google.com")) {
+                return Err("That short link doesn't go to Google Maps".into());
             }
+            let (p, n) = maps_coords(fin.as_str()).ok_or("No location in that link")?;
+            ll = Some(p);
+            name = clean(&n, 80);
+            url = fin.as_str().chars().take(600).collect();
         } else if c.site == "gmaps" {
             let (p, n) = maps_coords(&c.url).ok_or("No location in that link")?;
             ll = Some(p);
@@ -449,6 +526,7 @@ impl App {
                 if let Some(raw) = self.ask_llm(&text).await {
                     let g = ground(&raw, &text, suspicious);
                     if ll.is_none() { ll = g.ll; }
+                    if ll.is_none() { if let Some(a) = &g.address { ll = self.geocode(a).await; } }
                     if total.is_none() { total = g.total; }
                     if let Some(n) = g.name.clone() {
                         if name.chars().count() < 2 || name.contains('·') || name.contains('★') { name = n; }
@@ -457,7 +535,7 @@ impl App {
                 }
             }
         }
-        let ll = ll.ok_or("Couldn't find the location on that page (some sites block lookups; try the Google Maps link for the place)")?;
+        let ll = ll.ok_or("Couldn't work out where that place is from the page (some sites block lookups; the Google Maps link for the place always works)")?;
         if !in_box(ll) {
             return Err("That place isn't in the Niseko area".into());
         }
@@ -487,6 +565,7 @@ impl App {
              bedrooms, beds, bathrooms, max_guests (numbers), rating (0-5), reviews (count), \
              total_usd (total price in USD for these dates and guests, only if the text states it), \
              lat, lng (only if the text contains them), \
+             address (the place's street address or area as written on the page, or null), \
              highlights (up to 4 short phrases, e.g. \"ski-in/ski-out\", \"onsen\", \"full kitchen\"), \
              concerns (up to 3 short phrases about problems for 4 adults, e.g. \"sleeps 2\", \"shared bathroom\", \"no availability\"), \
              summary (one plain sentence, max 140 chars)."
@@ -594,7 +673,7 @@ async fn research(State(s): State<S>, h: HeaderMap, Json(b): Json<ResearchReq>) 
     }
     let raw: String = b.url.chars().take(1000).collect();
     let Some(c) = canon(&raw) else {
-        return err(StatusCode::BAD_REQUEST, "Paste an Airbnb, VRBO, Booking.com, Agoda or Google Maps link to one place");
+        return err(StatusCode::BAD_REQUEST, "That doesn't look like a link to one place (search pages and private addresses don't work)");
     };
     {
         let p = s.places.lock().await;
@@ -774,13 +853,25 @@ async fn main() {
         .default_headers([(header::ACCEPT_LANGUAGE, "en-US,en;q=0.9".parse().unwrap())].into_iter().collect())
         .build()
         .unwrap();
+    let web = reqwest::Client::builder()
+        .user_agent(UA)
+        .timeout(Duration::from_secs(20))
+        .dns_resolver(Arc::new(PublicOnly))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() >= 5 { a.error("too many redirects") }
+            else if web_url_ok(a.url()) { a.follow() } else { a.error("redirect to a non-public address") }
+        }))
+        .default_headers([(header::ACCEPT_LANGUAGE, "en-US,en;q=0.9".parse().unwrap())].into_iter().collect())
+        .build()
+        .unwrap();
     let llm = match (std::env::var("LLM_BASE_URL"), std::env::var("LLM_API_KEY")) {
         (Ok(base), Ok(key)) if !key.is_empty() => Some(Llm { base, key, model: env("LLM_MODEL", "openrouter/deepseek-v4.1-flash") }),
         _ => None,
     };
     eprintln!("llm research: {}", llm.as_ref().map(|l| l.model.as_str()).unwrap_or("off"));
     let s: S = Arc::new(App {
-        root, db, trip_code, admin_key, http, bars, lifts, static_keys,
+        root, db, trip_code, admin_key, http, web, bars, lifts, static_keys,
         places: Mutex::new(places), hits: Default::default(), pending: Default::default(), lookup: Mutex::new(()), llm,
         static_ids, hidden: Mutex::new(hidden),
     });
@@ -815,7 +906,7 @@ mod tests {
     use super::*;
     #[test]
     fn canon_guards() {
-        assert!(canon("https://evil.com/rooms/123456").is_none());
+        assert_eq!(canon("https://evil.com/rooms/123456").unwrap().site, "web"); // any public page is allowed now
         assert!(canon("javascript:alert(1)").is_none());
         assert!(canon("https://www.airbnb.com/s/Niseko/homes").is_none());
         assert_eq!(canon("https://www.airbnb.co.uk/rooms/21301067?x=1").unwrap().key, "airbnb:21301067");
@@ -823,6 +914,22 @@ mod tests {
         assert_eq!(canon("https://www.booking.com/hotel/jp/q-fox-gmg.en-gb.html?aid=1").unwrap().key, "booking:q-fox-gmg");
         assert!(canon("https://www.booking.com/searchresults.html").is_none());
         assert!(canon("https://maps.app.goo.gl/abcDEF123").is_some());
+        // arbitrary public pages are fine, internal targets are not
+        assert_eq!(canon("https://www.nisekochalets.com/chalets/yuki#photos").unwrap().key, "web:nisekochalets.com/chalets/yuki");
+        for bad in ["http://127.0.0.1/", "http://[::1]/", "http://10.0.0.5/x", "http://localhost/", "http://app-lab.tailb14db0.ts.net/x",
+                    "http://169.254.169.254/latest/meta-data", "https://example.com:8443/x", "https://user:pw@example.com/", "file:///etc/passwd",
+                    "http://printer.local/", "http://metadata.google.internal/"] {
+            assert!(canon(bad).is_none(), "{bad}");
+        }
+    }
+    #[test]
+    fn public_ips() {
+        for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "100.100.1.1", "169.254.169.254", "0.0.0.0", "::1", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:127.0.0.1"] {
+            assert!(!ip_public(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["8.8.8.8", "142.250.1.1", "2606:4700::1111"] {
+            assert!(ip_public(ip.parse().unwrap()), "{ip}");
+        }
     }
     #[test]
     fn maps_and_box() {
