@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "routes": "node ops/routes.mjs",
-    "deploy:app-lab": "orca terminal create --environment 'app lab' --worktree path:/home/orca/orca/projects/ski-map-project --title niseko-deploy --command 'curl -fsSL https://raw.githubusercontent.com/adzienis/niseko-trip-map/main/ops/app-lab-deploy.sh | bash' --json"
+    "deploy:app-lab": "orca terminal create --environment 'app lab' --worktree path:/home/orca/orca/projects/ski-map-project --title niseko-deploy --command 'curl -fsSL https://raw.githubusercontent.com/adzienis/niseko-trip-map/main/ops/app-lab-deploy.sh | bash' --json",
+    "test": "cd backend && CARGO_TARGET_DIR=$HOME/.cache/niseko-target nice -n 10 cargo test -j 4",
+    "links": "orca terminal create --environment 'app lab' --worktree path:/home/orca/orca/projects/ski-map-project --title niseko-links --command 'bash ~/apps/niseko-trip-map/ops/share-link.sh' --json"
   }
 }
