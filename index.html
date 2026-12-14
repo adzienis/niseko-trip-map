@@ -27,7 +27,7 @@ h1{font-size:17px;margin:14px 14px 2px}.sub{margin:0 14px 10px;color:#667;font-s
 <p class="sub">4 adults · 6 nights · prices checked Dec 13, nothing booked. Pins from Google Maps / listing pages. All prices for 4 adults, Jan 21–27. Distances are walking/driving routes on OSM roads.</p>
 <div class="legend"><span style="background:#e4572e"></span>Top pick<span style="background:#2e86de"></span>Option<span style="background:#8e44ad"></span>4-only find<span style="background:#16a085"></span>Added by the group<br>🚡 lifts · 🍺 bars & izakaya (tap for hours)</div>
 <div id="addwrap" style="display:none"><div class="add">
-<b>➕ Add a place</b> <span class="muted">Paste an Airbnb, VRBO, Booking.com, Agoda or Google Maps link. The map looks up the name, location, price for 4 (Jan 21–27) and walking times itself.</span>
+<b>➕ Add a place</b> <span class="muted">Paste an Airbnb, VRBO, Booking.com, Agoda or Google Maps link. An AI reads the listing and fills in name, location, beds, price for 4 (Jan 21–27) and walking times; facts it can't find on the page are dropped.</span>
 <input id="acode" placeholder="Trip code (from the group chat)" autocomplete="off">
 <input id="aurl" placeholder="https://www.airbnb.com/rooms/..." inputmode="url">
 <button id="ago">Look it up</button> <span id="amsg" class="muted"></span>
@@ -84,8 +84,10 @@ if(qs.get('code'))localStorage.tripCode=qs.get('code');if(qs.get('admin'))localS
 if(qs.get('code')||qs.get('admin'))history.replaceState(null,'',location.pathname);
 const ADMIN=localStorage.adminKey||'';const SITES={airbnb:'Airbnb',vrbo:'VRBO',booking:'Booking.com',agoda:'Agoda',gmaps:'Google Maps','gmaps-short':'Google Maps'};
 const safeUrl=u=>{try{const x=new URL(u);return x.protocol==='https:'&&/(^|\.)(airbnb\.com|vrbo\.com|booking\.com|agoda\.com|google\.com|goo\.gl)$/.test(x.hostname)?x.href:'#'}catch{return '#'}};
+function factLine(f){if(!f)return '';const n=(x,w)=>x==null?null:`${x} ${w}${x==1?'':'s'}`;
+ return [f.kind,n(f.bedrooms,'bedroom'),n(f.beds,'bed'),n(f.bathrooms,'bath'),f.maxGuests?`sleeps ${f.maxGuests}`:null,f.rating?`★${f.rating}${f.reviews?` (${f.reviews})`:''}`:null].filter(Boolean).map(esc).join(' · ')}
 function toStay(p,i){const pp=p.total?Math.round(p.total/24):null;return{sug:1,id:esc(p.id),k:'+'+(i+1),n:esc(p.name),ll:p.ll,c:'#16a085',total:p.total,night:p.total?Math.round(p.total/6):null,pp,
- tags:[SITES[p.site]||'Link',p.total?(p.priceFrom==='group'?'Price added by the group':'Price for 4 via listing'):'Price: check listing'],note:esc(p.note),u:esc(safeUrl(p.url)),routes:p.routes}}
+ tags:[...((p.facts&&p.facts.concerns)||[]).map(c=>'⚠️ '+esc(c)),...((p.facts&&p.facts.highlights)||[]).map(esc),SITES[p.site]||'Link',p.total?(p.priceFrom==='group'?'Price added by the group':'Price for 4 via listing'):'Price: check listing'],note:[factLine(p.facts),esc(p.facts&&p.facts.summary),esc(p.note)].filter(Boolean).join('<br>'),u:esc(safeUrl(p.url)),routes:p.routes}}
 const added=[];
 async function loadAdded(){let r;try{r=await fetch('api/places',{cache:'no-store'});if(!r.ok)return}catch{return}
  const j=await r.json();document.getElementById('addwrap').style.display='';
@@ -97,7 +99,7 @@ const $=id=>document.getElementById(id);$('acode').value=localStorage.tripCode||
 const hdr=()=>({'content-type':'application/json','x-trip-code':$('acode').value.trim(),...(ADMIN?{'x-admin-key':ADMIN}:{})});
 let prevMarker=null;
 $('ago').onclick=async()=>{const url=$('aurl').value.trim();if(!url)return;$('ago').disabled=true;$('aprev').innerHTML='';
- $('amsg').className='muted';$('amsg').textContent='Looking it up…';
+ $('amsg').className='muted';$('amsg').textContent='Researching the listing (AI reads the page)…';
  try{const r=await fetch('api/research',{method:'POST',headers:hdr(),body:JSON.stringify({url})});const j=await r.json();
   if(!r.ok)throw new Error(j.error||'Lookup failed');localStorage.tripCode=$('acode').value.trim();
   const s=toStay({...j.preview,id:'preview',note:''},0);const pv=j.preview;
@@ -105,7 +107,7 @@ $('ago').onclick=async()=>{const url=$('aurl').value.trim();if(!url)return;$('ag
   const R=pv.routes,w=x=>x?`${x.t} min walk (${x.d<1000?x.d+' m':(x.d/1000).toFixed(1)+' km'}) to ${esc(x.name)}`:'?';
   $('amsg').textContent='';$('aprev').innerHTML=`<p><b>${s.n}</b> <span class="muted">${esc(SITES[pv.site])}</span><br>
    <span class="ppn">${s.pp?usd(s.pp)+'<small>/person/night</small>':'No price found'}</span> <span class="muted">${s.total?usd(s.total)+' total for 4, 6 nights':'(check the listing)'}</span><br>
-   <span class="muted">${R?`🍺 ${w(R.bar)}<br>🚡 ${w(R.lift)}`:'Walking times unavailable'}</span><br><span class="muted">Pin shown on the map — check it's in the right spot.</span></p>
+   <span class="muted">${factLine(pv.facts)}</span><br>${pv.facts&&pv.facts.summary?`<span class="muted">${esc(pv.facts.summary)}</span><br>`:''}${((pv.facts&&pv.facts.concerns)||[]).map(c=>`<span class="err">⚠️ ${esc(c)}</span><br>`).join('')}${((pv.facts&&pv.facts.highlights)||[]).map(h=>`<span class="tag">${esc(h)}</span>`).join('')}<br><span class="muted">${R?`🍺 ${w(R.bar)}<br>🚡 ${w(R.lift)}`:'Walking times unavailable'}</span><br><span class="muted">Pin shown on the map — check it's in the right spot.</span></p>
    ${pv.total?'':'<input id="aprice" type="number" min="400" max="60000" step="1" placeholder="No price found: total USD for 4 people, 6 nights (optional)">'}<input id="anote" maxlength="140" placeholder="Optional note (140 chars), e.g. sleeps 4, 2 bathrooms"><button id="aadd">Add to map</button> <button id="acancel" style="background:#889">Cancel</button>`;
   $('acancel').onclick=()=>{$('aprev').innerHTML='';prevMarker&&map.removeLayer(prevMarker)};
   $('aadd').onclick=async()=>{$('aadd').disabled=true;const r2=await fetch('api/places',{method:'POST',headers:hdr(),body:JSON.stringify({token:j.token,note:$('anote').value,...($('aprice')&&$('aprice').value?{total:Number($('aprice').value)}:{})})});const j2=await r2.json();
