@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Niseko ski trip · Jan 21–27 · 4 adults</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 -apple-system,system-ui,sans-serif;display:flex;height:100vh;color:#1d2433}
+#side{width:360px;overflow:auto;background:#f7f8fa;border-right:1px solid #dde}
+#map{flex:1}
+h1{font-size:17px;margin:14px 14px 2px}.sub{margin:0 14px 10px;color:#667;font-size:12px}
+.card{background:#fff;margin:8px 10px;padding:10px 12px;border-radius:10px;border:1px solid #e3e6ee;cursor:pointer;border-left:5px solid var(--c)}
+.card:hover{box-shadow:0 2px 8px #0002}.card b{font-size:14px}.price{font-weight:600}.muted{color:#667;font-size:12px}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;background:#eef;margin:2px 2px 0 0}
+.pick{background:#ffe9a8}.legend{margin:6px 14px;font-size:12px}.legend span{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 8px}
+.pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 1px 4px #0006;display:flex;align-items:center;justify-content:center}
+.pin i{transform:rotate(45deg);font-style:normal;color:#fff;font-weight:700;font-size:13px}
+.emo{font-size:20px;filter:drop-shadow(0 1px 2px #0008)}
+.leaflet-popup-content{font-size:13px;min-width:220px}.leaflet-popup-content a{font-weight:600}
+@media(max-width:700px){body{flex-direction:column-reverse}#side{width:100%;height:42vh}#map{height:58vh}}
+</style></head><body>
+<div id="side">
+<h1>🎿 Niseko · Jan 21–27, 2027</h1>
+<p class="sub">4 adults · 6 nights · prices checked Dec 13, nothing booked. Pin locations are approximate.</p>
+<div class="legend"><span style="background:#e4572e"></span>Top pick<span style="background:#2e86de"></span>Option<span style="background:#8e44ad"></span>4-only find<br>🚡 lifts · 🍺 bars (Hirafu village)</div>
+<div id="list"></div>
+<p class="sub" style="margin-top:14px"><b>Closest to bars:</b> Bliss Lodging (in Hirafu village, walk to everything), then ROKU Kabayama (~11 min walk). Hotel101 = shuttle up. Moxy / Annupuri / Kutchan need a taxi or night bus back.</p>
+<p class="sub"><b>Dead:</b> Nico's tatami Airbnb, AYA, Ki Niseko, The Vale, Kasara, Niseko Northern Resort Annupuri (sold out). Hinode Hills ski-in/out ~$11,340.</p>
+</div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const stays=[
+{n:"Moxy Niseko Village — 2 loft rooms",ll:[42.8063,140.6868],c:"#e4572e",k:"1",total:3458,night:576,pp:144,tags:["Ski-in/out","Breakfast","Free cancel <Jan 1"],note:"90 m from Village gondola. 2 rooms, 2 bathrooms. No payment until Dec 30. Quiet at night, far from Hirafu bars (~15 min taxi). 1-room option: $2,957 ($123/pp/night), all 4 in 18 m².",u:"https://www.agoda.com/moxy-hotel-niseko-village/hotel/niseko-jp.html?adults=4&children=0&rooms=2&checkIn=2027-01-21&los=6&currencyCode=USD",pick:1},
+{n:"ROKU Kabayama",ll:[42.8668,140.7135],c:"#e4572e",k:"2",total:3413,night:569,pp:142,tags:["Whole 2BR","Kitchenette","Washer/dryer","Non-refundable"],note:"4 twin beds. ~11 min walk to Grand Hirafu & bars. 1 left at this price.",u:"https://www.vrbo.com/pdp/lo/28941664?chkin=2027-01-21&chkout=2027-01-27&adults=4",pick:1},
+{n:"Hotel101 Hirafu",ll:[42.8505,140.7148],c:"#2e86de",k:"3",total:2867,night:478,pp:119,tags:["Free shuttle","Free cancel <Jan 21","Pay at property"],note:"2 triple rooms split 2+2. 3–5 min shuttle to Grand Hirafu. No kitchen, new, no reviews.",u:"https://www.booking.com/hotel/jp/hotel101-niseko-kutchan.html?checkin=2027-01-21&checkout=2027-01-27&group_adults=4"},
+{n:"Airbnb Kutchan",ll:[42.9015,140.7575],c:"#2e86de",k:"4",total:3342,night:557,pp:139,tags:["Whole unit","Full kitchen","Free cancel <Jan 7"],note:"4.85★ (55). 13-min drive to lifts — need a car/bus daily. Kutchan town has its own izakaya.",u:"https://www.airbnb.com/rooms/1599810189353986296?adults=4&check_in=2027-01-21&check_out=2027-01-27"},
+{n:"Izumikyo log cabin",ll:[42.8455,140.7255],c:"#8e44ad",k:"5",total:2225,night:371,pp:93,tags:["Cheapest","Whole 2BR","Non-refundable after 24h"],note:"4 singles, 1.5 baths. Shuttle stop 400 m. No reviews.",u:"https://www.airbnb.com/rooms/1701150773815698369?adults=4&check_in=2027-01-21&check_out=2027-01-27"},
+{n:"Bliss Lodging Hirafu",ll:[42.8588,140.7072],c:"#8e44ad",k:"6",total:2810,night:468,pp:117,tags:["Closest to bars","Kitchen","Non-refundable"],note:"Studio in Hirafu village, 2 twin bunks, tiny (236 sq ft). Walk to lifts and nightlife.",u:"https://www.vrbo.com/pdp/lo/13109746?chkin=2027-01-21&chkout=2027-01-27&adults=4"},
+{n:"Niseko STREAM Villas (5-person quote)",ll:[42.8395,140.6580],c:"#95a5a6",k:"7",total:3271,night:545,pp:null,tags:["Annupuri","Hot tub","Non-refundable"],note:"Whole 2BR villa, 9.6 (25). 6 min drive to Annupuri, 22 to Hirafu. Not re-priced for 4.",u:"https://www.vrbo.com/pdp/lo/100442762?chkin=2027-01-21&chkout=2027-01-27&adults=5"},
+{n:"Rakuten STAY Niseko (5-person quote)",ll:[42.8360,140.6650],c:"#95a5a6",k:"8",total:2757,night:460,pp:null,tags:["Annupuri","Hot tub","Non-refundable"],note:"Whole unit, 1 review. Drive or shuttle needed. Not re-priced for 4.",u:"https://www.booking.com/hotel/jp/rakuten-stay-niseko.html?checkin=2027-01-21&checkout=2027-01-27&group_adults=5"}];
+const lifts=[["Grand Hirafu gondola",[42.8622,140.7030]],["Hanazono",[42.8775,140.7155]],["Niseko Village gondola",[42.8050,140.6850]],["Annupuri gondola",[42.8320,140.6545]]];
+const bars=[["Hirafu village nightlife (Hirafuzaka / main crossroads)",[42.8578,140.7088]],["Bar Gyu+ (fridge-door bar)",[42.8603,140.7062]],["Wild Bill's",[42.8569,140.7097]],["Tamashii bar",[42.8566,140.7075]]];
+const map=L.map('map').setView([42.85,140.70],13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+L.circle([42.8580,140.7080],{radius:450,color:'#f39c12',fillOpacity:.12,weight:1}).addTo(map).bindTooltip('Hirafu bar zone');
+const usd=x=>'$'+x.toLocaleString();
+const list=document.getElementById('list'),mk=[];
+stays.forEach((s,i)=>{
+ const icon=L.divIcon({className:'',html:`<div class="pin" style="background:${s.c}"><i>${s.k}</i></div>`,iconSize:[30,30],iconAnchor:[15,30],popupAnchor:[0,-28]});
+ const pp=s.pp?`${usd(s.pp)}/person/night`:'';
+ const html=`<b>${s.n}</b><br><span class="price">${usd(s.total)} total · ${usd(s.night)}/night</span><br>${pp}<br>${s.tags.map(t=>`<span class="tag">${t}</span>`).join('')}<p class="muted">${s.note}</p><a href="${s.u}" target="_blank" rel="noopener">Open listing ↗</a>`;
+ const m=L.marker(s.ll,{icon,zIndexOffset:s.pick?1000:0}).addTo(map).bindPopup(html);mk.push(m);
+ const d=document.createElement('div');d.className='card'+(s.pick?' pick':'');d.style.setProperty('--c',s.c);
+ d.innerHTML=`<b>${s.k}. ${s.n}</b>${s.pick?' ⭐':''}<br><span class="price">${usd(s.total)}</span> <span class="muted">· ${usd(s.night)}/night${s.pp?' · '+usd(s.pp)+'/pp/night':''}</span><br>${s.tags.map(t=>`<span class="tag">${t}</span>`).join('')}`;
+ d.onclick=()=>{map.flyTo(s.ll,15);m.openPopup()};list.appendChild(d);
+});
+lifts.forEach(([n,ll])=>L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="emo">🚡</div>',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map).bindTooltip(n));
+bars.forEach(([n,ll])=>L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="emo">🍺</div>',iconSize:[24,24],iconAnchor:[12,12]})}).addTo(map).bindTooltip(n+' (approx)'));
+map.fitBounds(L.featureGroup(mk).getBounds().pad(0.08));
+</script></body></html>
