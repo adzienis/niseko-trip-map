@@ -48,7 +48,7 @@ const map=L.map('map').setView([42.85,140.70],13);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
 const hoods=[["Upper Hirafu (village core)","ひらふ",[42.8612,140.7045]],["Lower Hirafu","下ひらふ",[42.8575,140.7125]],["East Hirafu / Izumikyo","ひらふ5条・泉郷",[42.8672,140.7175]],["Kabayama","樺山",[42.8493,140.6995]],["Niseko Village (Higashiyama)","東山",[42.8505,140.6850]],["Annupuri","アンヌプリ",[42.8418,140.6480]],["Hanazono","花園",[42.8955,140.6990]],["Kutchan town","倶知安町",[42.9050,140.7575]],["Yunosato (Rankoshi)","湯の里",[42.8478,140.6091]]];
 hoods.forEach(([en,ja,ll])=>L.marker(ll,{interactive:false,icon:L.divIcon({className:'',html:`<div class="hood">${en}<small>${ja}</small></div>`,iconSize:[160,30],iconAnchor:[80,15]})}).addTo(map));
-L.circle([42.8461,140.6835],{radius:260,color:'#f39c12',fillOpacity:.12,weight:1}).addTo(map).bindTooltip('Village: 3 bars (Flame, MELT, Chuya) + 5 restaurants, mostly shut by 10pm',{permanent:true,direction:'bottom',className:'lbl'});
+L.circle([42.8461,140.6835],{radius:260,color:'#f39c12',fillOpacity:.12,weight:1}).addTo(map).bindTooltip('🍺 Village: 3 bars',{permanent:true,direction:'right',offset:[10,0],className:'lbl'});
 L.circle([42.8590,140.7055],{radius:520,color:'#f39c12',fillOpacity:.12,weight:1}).addTo(map).bindTooltip('Hirafu bar zone');
 const usd=x=>'$'+x.toLocaleString();
 const list=document.getElementById('list'),mk=[];
